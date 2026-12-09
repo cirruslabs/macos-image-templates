@@ -79,8 +79,19 @@ build {
     inline = [
       // Enable passwordless sudo
       "echo admin | sudo -S sh -c \"mkdir -p /etc/sudoers.d/; echo 'admin ALL=(ALL) NOPASSWD: ALL' | EDITOR=tee visudo /etc/sudoers.d/admin-nopasswd\"",
-      // Use the same timezone as the previous Setup Assistant flow
-      "sudo systemsetup -settimezone GMT 2>/dev/null",
+      // Use the same language, region, keyboard and timezone as the previous Setup Assistant flow
+      // (English, United States, UTC). Guest provisioning skips Setup Assistant and has no option for these,
+      // so without this the system lists many languages with no region, uses the ABC keyboard and GMT.
+      // Users created later copy the system's language and region at their first login.
+      "sudo defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array en-US",
+      "sudo defaults write /Library/Preferences/.GlobalPreferences AppleLocale -string en_US",
+      "sudo defaults write /Library/Preferences/.GlobalPreferences Country -string US",
+      "defaults write NSGlobalDomain AppleLanguages -array en-US",
+      "defaults write NSGlobalDomain AppleLocale -string en_US",
+      "us_keyboard='<dict><key>InputSourceKind</key><string>Keyboard Layout</string><key>KeyboardLayout ID</key><integer>0</integer><key>KeyboardLayout Name</key><string>U.S.</string></dict>'",
+      "for domain in /Library/Preferences/com.apple.HIToolbox \"$HOME/Library/Preferences/com.apple.HIToolbox\"; do [ \"$domain\" = /Library/Preferences/com.apple.HIToolbox ] && run=sudo || run=; $run defaults write \"$domain\" AppleEnabledInputSources -array \"$us_keyboard\"; $run defaults write \"$domain\" AppleSelectedInputSources -array \"$us_keyboard\"; $run defaults write \"$domain\" AppleCurrentKeyboardLayoutInputSourceID -string com.apple.keylayout.US; done",
+      // Point /etc/localtime at UTC, which is what choosing UTC in Setup Assistant did
+      "sudo ln -sf /var/db/timezone/zoneinfo/UTC /etc/localtime",
       // Disable screensaver at login screen
       "sudo defaults write /Library/Preferences/com.apple.screensaver loginWindowIdleTime 0",
       // Disable screensaver for admin user
