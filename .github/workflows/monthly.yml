@@ -89,6 +89,13 @@ jobs:
           packer init "templates/$DISABLE_SIP_TEMPLATE"
           packer build -var "vm_name=$MACOS_VERSION-base" "templates/$DISABLE_SIP_TEMPLATE"
 
+      - name: Authenticate Automation Mode in Golden Gate
+        if: matrix.macos_version == 'golden-gate'
+        timeout-minutes: 10
+        run: |
+          packer init templates/prepare-golden-gate-base.pkr.hcl
+          packer build -var "vm_name=$MACOS_VERSION-base" templates/prepare-golden-gate-base.pkr.hcl
+
       - name: Build base image
         run: |
           packer init templates/base.pkr.hcl

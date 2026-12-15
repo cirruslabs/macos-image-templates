@@ -1,5 +1,16 @@
 #!/usr/bin/expect -f
 
+if {[string first "DOES NOT REQUIRE" [exec /usr/bin/automationmodetool 2>@stderr]] >= 0} {
+    puts "Automation Mode does not require authentication."
+    exit 0
+}
+
+set version [exec /usr/bin/sw_vers -productVersion 2>@stderr]
+if {[package vcompare $version 27.3] >= 0} {
+    puts stderr "Automation Mode still requires authentication after boot. Run templates/prepare-golden-gate-base.pkr.hcl first."
+    exit 1
+}
+
 spawn automationmodetool enable-automationmode-without-authentication
 expect "Enter the password for user 'admin':"
 send "admin\n"

@@ -24,6 +24,12 @@ source "tart-cli" "tart" {
 build {
   sources = ["source.tart-cli.tart"]
 
+  # Verify the live setting after booting the prepared Golden Gate image again,
+  # or configure it via the terminal prompt on older macOS versions.
+  provisioner "shell" {
+    script = "scripts/automationmodetool.expect"
+  }
+
   provisioner "file" {
     source      = "data/limit.maxfiles.plist"
     destination = "~/limit.maxfiles.plist"
@@ -139,11 +145,6 @@ build {
       "source ~/.zprofile",
       "brew install awscli"
     ]
-  }
-
-  # Enable UI automation, see https://github.com/cirruslabs/macos-image-templates/issues/136
-  provisioner "shell" {
-    script = "scripts/automationmodetool.expect"
   }
 
   // some other health checks
