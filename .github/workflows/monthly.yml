@@ -173,11 +173,11 @@ jobs:
             xcode_components: ""
             latest: false
           - macos_version: golden-gate
-            xcode_version: "27.2"
+            xcode_version: "27.3"
             xcode_components: '"MetalToolchain"'
             latest: true
           - macos_version: golden-gate
-            xcode_version: "27.3-beta"
+            xcode_version: "27.2"
             xcode_components: '"MetalToolchain"'
             latest: false
           - macos_version: golden-gate

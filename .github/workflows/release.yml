@@ -35,8 +35,9 @@ jobs:
       max-parallel: 1
       matrix:
         # Xcode 27 requires macOS Tahoe 26.6 or later.
+        # Keep Xcode 27.3 on Golden Gate to match the monthly image matrix.
         macos_version: >-
-          ${{ (github.event.release.tag_name || inputs.xcode_version) == '27.3-beta'
+          ${{ (github.event.release.tag_name || inputs.xcode_version) == '27.3'
               && fromJSON('["golden-gate"]')
               || startsWith(github.event.release.tag_name || inputs.xcode_version, '27')
               && fromJSON('["tahoe", "golden-gate"]')
@@ -105,7 +106,7 @@ jobs:
       matrix:
         include:
           - macos_version: golden-gate
-            xcode_versions: '"27.2","27.3-beta","27.1","27"'
+            xcode_versions: '"27.3","27.2","27.1","27"'
             additional_ios_builds: ""
             additional_tvos_builds: ""
             xcode_components: '"MetalToolchain"'
