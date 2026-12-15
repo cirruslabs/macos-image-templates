@@ -256,7 +256,12 @@ build {
             [ ! -e "$path" ] || { echo "Runtime source still exists: $path" >&2; exit 1; }
           done
         for runtime in "$${exports[@]}"; do
-          xcodebuild -importPlatform "$runtime"
+          # CoreSimulator requires elevated privileges to copy a directory bundle.
+          if [[ -d "$runtime" ]]; then
+            sudo -n xcodebuild -importPlatform "$runtime"
+          else
+            xcodebuild -importPlatform "$runtime"
+          fi
         done
         xcrun simctl runtime list -j > /tmp/simulator-runtimes/after.json
         jq -e --slurpfile before /tmp/simulator-runtimes/before.json '
