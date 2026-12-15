@@ -90,6 +90,9 @@ jobs:
           validate templates/base.pkr.hcl \
             -var vm_name=template-validation-base
 
+          validate templates/prepare-golden-gate-base.pkr.hcl \
+            -var vm_name=template-validation-base
+
           validate templates/disable-sip.pkr.hcl \
             -var vm_name=template-validation-disable-sip
 
@@ -224,7 +227,7 @@ jobs:
           git diff --name-only "$BASE_SHA" "$HEAD_SHA" > changed-files.txt
 
           build=false
-          if grep -Eq '^(\.github/workflows/base\.yml|templates/base\.pkr\.hcl|templates/disable-sip.*\.pkr\.hcl|data/(github_known_hosts|limit\.maxfiles\.plist|setup-info-template\.json|tart-guest-.*\.plist|tart-metal-capabilities/)|scripts/(automationmodetool\.expect|(install-actions-runner|install-tart-metal-capabilities|update-tcc-database)\.sh)|ansible/)' changed-files.txt; then
+          if grep -Eq '^(\.github/workflows/base\.yml|templates/(base|disable-sip.*|prepare-golden-gate-base)\.pkr\.hcl|data/(github_known_hosts|limit\.maxfiles\.plist|setup-info-template\.json|tart-guest-.*\.plist|tart-metal-capabilities/)|scripts/(automationmodetool\.expect|(install-actions-runner|install-tart-metal-capabilities|update-tcc-database)\.sh)|ansible/)' changed-files.txt; then
             build=true
           fi
 
@@ -247,6 +250,13 @@ jobs:
         run: |
           packer init "templates/$DISABLE_SIP_TEMPLATE"
           packer build -var "vm_name=$MACOS_VERSION-base" "templates/$DISABLE_SIP_TEMPLATE"
+
+      - name: Authenticate Automation Mode in Golden Gate
+        if: steps.select.outputs.build == 'true' && matrix.macos_version == 'golden-gate'
+        timeout-minutes: 10
+        run: |
+          packer init templates/prepare-golden-gate-base.pkr.hcl
+          packer build -var "vm_name=$MACOS_VERSION-base" templates/prepare-golden-gate-base.pkr.hcl
 
       - name: Build base image
         if: steps.select.outputs.build == 'true'

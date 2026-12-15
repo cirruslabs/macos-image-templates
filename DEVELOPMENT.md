@@ -14,6 +14,17 @@ packer build -var vm_name=sonoma-vanilla templates/disable-sip.pkr.hcl
 
 ## Building Base Image
 
+On Golden Gate 27.3 and later, prepare the cloned VM first. This authenticates
+Automation Mode in the VM's graphical session and shuts it down. The base
+build verifies the setting when it boots the same VM again.
+
+```bash
+packer build -var vm_name=golden-gate-base templates/prepare-golden-gate-base.pkr.hcl
+packer build -var vm_name=golden-gate-base templates/base.pkr.hcl
+```
+
+On earlier macOS versions:
+
 ```bash
 packer build -var vm_name=sonoma-vanilla templates/base.pkr.hcl
 ```
