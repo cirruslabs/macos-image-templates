@@ -1,15 +1,9 @@
-name: Release Images
+name: Refresh Tahoe Xcode 27-beta-6 guest agent
 
 on:
-  release:
-    types:
-      - published
-  workflow_dispatch:
-    inputs:
-      xcode_version:
-        description: "Xcode version/tag to release"
-        required: true
-        type: string
+  push:
+    branches: ['dev/yzhuang/tahoe-27-beta-6-agent-016-20261217']
+    paths: ['.github/workflows/release.yml']
 
 permissions:
   contents: read
@@ -17,166 +11,58 @@ permissions:
 
 concurrency:
   group: tart-image-builds
-  cancel-in-progress: false
-
-env:
-  TART_REGISTRY_HOSTNAME: ghcr.io
-  TART_REGISTRY_USERNAME: ${{ github.actor }}
-  TART_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-  XCODE_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.xcode_version }}
+  queue: max
 
 jobs:
-  release-xcode:
-    name: Release Xcode ${{ github.event.release.tag_name || inputs.xcode_version }} (${{ matrix.macos_version }})
+  refresh:
+    if: github.repository == 'cirruslabs/macos-image-templates' && github.event.before == 'e3586db155306e699191a96a3bf367df38e6b010'
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 180
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        # Xcode 27 requires macOS Tahoe 26.6 or later.
-        # Keep Xcode 27.3 on Golden Gate to match the monthly image matrix.
-        macos_version: >-
-          ${{ (github.event.release.tag_name || inputs.xcode_version) == '27.3'
-              && fromJSON('["golden-gate"]')
-              || startsWith(github.event.release.tag_name || inputs.xcode_version, '27')
-              && fromJSON('["tahoe", "golden-gate"]')
-              || fromJSON('["tahoe", "sequoia"]') }}
+    timeout-minutes: 120
     env:
-      MACOS_VERSION: ${{ matrix.macos_version }}
-      XCODE_COMPONENTS: '"MetalToolchain"'
-
+      SOURCE_DIGEST: 'sha256:7c8a8775fbce4f90bef3bf6855879dee8d55bf6fca3d94872f54181f53ab25fc'
+      IMAGE: ghcr.io/cirruslabs/macos-tahoe-xcode
+      VM: tahoe-beta6-agent-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Validate release version
+      - name: Clone the published Xcode 27 beta 6 image by digest
         run: |
           set -euo pipefail
-          if [[ -z "$XCODE_RELEASE_VERSION" ]]; then
-            echo "XCODE_RELEASE_VERSION is required."
-            exit 1
-          fi
+          packer init templates/exex-script.pkr.hcl
+          tart clone "$IMAGE@$SOURCE_DIGEST" "$VM"
 
-      - name: Tool versions
+      - name: Upgrade the guest agent and refresh its TCC grants
         run: |
-          tart --version
-          packer --version
+          set -euo pipefail
+          cat scripts/upgrade-beta6-agent.sh scripts/update-tcc-database.sh > "$RUNNER_TEMP/upgrade-beta6.sh"
+          packer build -var "vm_name=$VM" -var "script_path=$RUNNER_TEMP/upgrade-beta6.sh" templates/exex-script.pkr.hcl
 
-      - name: Pull base image
+      - name: Boot again and verify signed 0.16.0, launch services and TCC
         run: |
-          tart pull "ghcr.io/cirruslabs/macos-$MACOS_VERSION-base:latest"
+          set -euo pipefail
+          packer build -var "vm_name=$VM" -var "script_path=scripts/verify-beta6-agent.sh" templates/exex-script.pkr.hcl
 
-      - name: Build release image
+      - name: Publish only 27-beta-6 if the source tag is unchanged
+        env:
+          TART_REGISTRY_HOSTNAME: ghcr.io
+          TART_REGISTRY_USERNAME: ${{ github.actor }}
+          TART_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tart clone "ghcr.io/cirruslabs/macos-$MACOS_VERSION-base:latest" "$MACOS_VERSION-xcode:$XCODE_RELEASE_VERSION"
-          tart set "$MACOS_VERSION-xcode:$XCODE_RELEASE_VERSION" --disk-size 140
-          packer init templates/xcode.pkr.hcl
-          packer build \
-            -var "macos_version=$MACOS_VERSION" \
-            -var "xcode_version=[\"$XCODE_RELEASE_VERSION\"]" \
-            -var "xcode_components=[$XCODE_COMPONENTS]" \
-            templates/xcode.pkr.hcl
+          set -euo pipefail
+          token=$(curl -fsSL --retry 3 'https://ghcr.io/token?service=ghcr.io&scope=repository:cirruslabs/macos-tahoe-xcode:pull' | jq -er .token)
+          digest() {
+            curl -fsS --retry 3 -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+              'https://ghcr.io/v2/cirruslabs/macos-tahoe-xcode/manifests/27-beta-6' |
+              shasum -a 256 | awk '{print "sha256:" $1}'
+          }
+          current=$(digest)
+          echo "Current tag digest $current"
+          [[ "$current" == "$SOURCE_DIGEST" ]]
+          tart push "$VM" "$IMAGE:27-beta-6"
 
-      - name: Push release image
-        run: |
-          if [[ "$XCODE_RELEASE_VERSION" == *beta* ]]; then
-            tart push "$MACOS_VERSION-xcode:$XCODE_RELEASE_VERSION" \
-              "ghcr.io/cirruslabs/macos-$MACOS_VERSION-xcode:$XCODE_RELEASE_VERSION"
-          else
-            tart push "$MACOS_VERSION-xcode:$XCODE_RELEASE_VERSION" \
-              "ghcr.io/cirruslabs/macos-$MACOS_VERSION-xcode:$XCODE_RELEASE_VERSION" \
-              "ghcr.io/cirruslabs/macos-$MACOS_VERSION-xcode:latest"
-          fi
-
-      - name: Cleanup
+      - name: Clean up the temporary VM
         if: always()
-        run: |
-          tart delete "$MACOS_VERSION-xcode:$XCODE_RELEASE_VERSION" || true
-
-  release-runner:
-    name: Update Runner Image (${{ matrix.macos_version }})
-    # Keep runner refreshes independent from the release-xcode matrix so one
-    # Xcode image failure does not skip the runner matrix.
-    runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 180
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - macos_version: golden-gate
-            xcode_versions: '"27.3","27.2","27.1","27"'
-            additional_ios_builds: ""
-            additional_tvos_builds: ""
-            xcode_components: '"MetalToolchain"'
-            disk_size: 320
-          - macos_version: sequoia
-            xcode_versions: '"26.0.1",16.4,16.3,16.2,16.1,16'
-            additional_ios_builds: "18.5,18.4,18.2,17.5"
-            additional_tvos_builds: "17.5"
-            xcode_components: '"MetalToolchain"'
-            disk_size: 380
-          - macos_version: tahoe
-            xcode_versions: '"27.2","26.6","27.1","27","26.5","26.4.1","26.3","26.2","26.1.1","26.0.1"'
-            additional_ios_builds: "18.6"
-            additional_tvos_builds: ""
-            xcode_components: '"MetalToolchain"'
-            disk_size: 520
-    env:
-      ADDITIONAL_IOS_BUILDS: ${{ matrix.additional_ios_builds }}
-      ADDITIONAL_TVOS_BUILDS: ${{ matrix.additional_tvos_builds }}
-      DISK_SIZE: ${{ matrix.disk_size }}
-      MACOS_VERSION: ${{ matrix.macos_version }}
-      XCODE_COMPONENTS: ${{ matrix.xcode_components }}
-      XCODE_VERSIONS: ${{ matrix.xcode_versions }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Tool versions
-        run: |
-          tart --version
-          packer --version
-
-      - name: Pull base image
-        run: |
-          tart pull "ghcr.io/cirruslabs/macos-$MACOS_VERSION-base:latest"
-
-      - name: Build runner image
-        run: |
-          tart clone "ghcr.io/cirruslabs/macos-$MACOS_VERSION-base:latest" "$MACOS_VERSION-xcode:runner"
-          tart set "$MACOS_VERSION-xcode:runner" --disk-size "$DISK_SIZE"
-          packer init templates/xcode.pkr.hcl
-          packer build \
-            -var tag=runner \
-            -var "disk_size=$DISK_SIZE" \
-            -var disk_free_mb=100000 \
-            -var "macos_version=$MACOS_VERSION" \
-            -var "xcode_version=[$XCODE_VERSIONS]" \
-            -var "additional_ios_builds=[$ADDITIONAL_IOS_BUILDS]" \
-            -var "additional_tvos_builds=[$ADDITIONAL_TVOS_BUILDS]" \
-            -var "xcode_components=[$XCODE_COMPONENTS]" \
-            -var "expected_runtimes_file=data/expected.$MACOS_VERSION.runtimes.txt" \
-            templates/xcode.pkr.hcl
-
-      - name: Finalize runner image
-        run: |
-          if [[ -f "scripts/finalize-$MACOS_VERSION.sh" ]]; then
-            packer build \
-              -var "vm_name=$MACOS_VERSION-xcode:runner" \
-              -var "script_path=scripts/finalize-$MACOS_VERSION.sh" \
-              templates/exex-script.pkr.hcl
-          else
-            echo "Skipping prepare script for $MACOS_VERSION"
-          fi
-
-      - name: Push runner image
-        run: |
-          tart push "$MACOS_VERSION-xcode:runner" "ghcr.io/cirruslabs/macos-runner:$MACOS_VERSION"
-
-      - name: Cleanup
-        if: always()
-        run: |
-          tart delete "$MACOS_VERSION-xcode:runner" || true
+        run: tart delete "$VM" || true
