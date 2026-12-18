@@ -115,6 +115,11 @@ build {
     ]
   }
 
+  // Homebrew upgrades can change the guest agent's versioned path in TCC.
+  provisioner "shell" {
+    script = "scripts/update-tcc-database.sh"
+  }
+
   // Re-install the GitHub Actions runner
   provisioner "shell" {
     script = "scripts/install-actions-runner.sh"

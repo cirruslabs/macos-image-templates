@@ -10,7 +10,14 @@ TCC_TEST_SQLITE=$(command -v sqlite3)
 export TCC_TEST_SYSTEM_DB='/Library/Application Support/com.apple.TCC/TCC.db'
 export TCC_TEST_LEGACY_DB="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
 export TCC_TEST_PROTECTED_DB='/private/var/containers/Data/ProtectedSystem/TEST-USER/Data/Library/Application Support/com.apple.TCC/TCC.db'
-export TCC_TEST_AGENT='/opt/homebrew/Cellar/tart-guest-agent/0.13.0/bin/tart-guest-agent'
+export TCC_TEST_AGENT="$TCC_TEST_ROOT/Cellar/tart-guest-agent/0.16.0/bin/tart-guest-agent"
+mkdir -p "$(dirname "$TCC_TEST_AGENT")"
+cat > "$TCC_TEST_AGENT" <<'AGENT'
+#!/bin/bash
+[[ "$1" == --version ]] || exit 1
+echo "tart-guest-agent version $TCC_TEST_AGENT_VERSION"
+AGENT
+chmod +x "$TCC_TEST_AGENT"
 
 # Run the real provisioning script against temporary SQLite databases. Every
 # privileged operation is intercepted; these tests never access the host's TCC.
@@ -68,6 +75,7 @@ export -f source sw_vers id realpath sudo
 
 reset_case() {
   export TCC_TEST_MACOS_VERSION=26.6.2 TCC_TEST_AGENT_EXISTS=1
+  export TCC_TEST_AGENT_VERSION=0.16.0-9feaf9a
   export TCC_TEST_LEGACY_EXISTS=1 TCC_TEST_PROTECTED_EXISTS=1 TCC_TEST_OWNER=501
   export TCC_TEST_EXPECT_LSOF=0 TCC_TEST_LSOF_STATUS=0 TCC_TEST_OPEN_FILES=''
   : > "$TCC_TEST_ROOT/writes"
@@ -140,8 +148,18 @@ reset_case
 TCC_TEST_MACOS_VERSION=12.7.6
 expect_success "$TCC_TEST_LEGACY_DB"
 golden_gate_case
+TCC_TEST_AGENT_VERSION=0.17.0-abcdef0
 expect_success "$TCC_TEST_PROTECTED_DB"
 
+reset_case
+TCC_TEST_AGENT_VERSION=0.14.1-cb39b12
+expect_failure 'Expected tart-guest-agent 0.16.0 or later'
+reset_case
+TCC_TEST_AGENT_VERSION=0.9.0
+expect_failure 'Expected tart-guest-agent 0.16.0 or later'
+reset_case
+TCC_TEST_AGENT_VERSION=unknown
+expect_failure 'Expected tart-guest-agent 0.16.0 or later'
 reset_case
 TCC_TEST_LEGACY_EXISTS=0
 expect_failure 'User TCC database does not exist'

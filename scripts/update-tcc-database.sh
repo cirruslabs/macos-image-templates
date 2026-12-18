@@ -61,9 +61,6 @@ resolve_user_tcc_database() {
 }
 
 update_tcc_database() {
-  local tart_guest_agent_path
-  tart_guest_agent_path="$(realpath /opt/homebrew/bin/tart-guest-agent)"
-
   sudo sqlite3 "$1" <<-EOF
 	INSERT OR REPLACE
 	INTO access (
@@ -100,6 +97,19 @@ update_tcc_database() {
 	('kTCCServicePostEvent', 1, '${tart_guest_agent_path}', 2, 0, 1, NULL, 'UNUSED');
 	EOF
 }
+
+# Only grant automation permissions to an agent that restricts RPC to the host.
+# Check the same binary that will be recorded in both databases.
+minimum_agent_version=0.16.0
+tart_guest_agent_path="$(realpath /opt/homebrew/bin/tart-guest-agent)"
+agent_version="$("$tart_guest_agent_path" --version)"
+echo "$agent_version"
+version_pattern='^tart-guest-agent version ([0-9]+\.[0-9]+\.[0-9]+)(-[[:xdigit:]]+)?$'
+if [[ ! "$agent_version" =~ $version_pattern ]] ||
+   ! printf '%s\n' "$minimum_agent_version" "${BASH_REMATCH[1]}" | sort -VC; then
+  echo "Expected tart-guest-agent $minimum_agent_version or later, got '$agent_version'" >&2
+  exit 1
+fi
 
 # Resolve the user database before making either update. Never create an empty
 # database at an obsolete path or silently omit user-level grants.
