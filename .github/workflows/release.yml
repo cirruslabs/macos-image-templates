@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   refresh:
-    if: github.repository == 'cirruslabs/macos-image-templates' && github.event.before == 'e3586db155306e699191a96a3bf367df38e6b010'
+    if: github.repository == 'cirruslabs/macos-image-templates' && github.event.before == 'a65b8925a0e00572eb4818e0d145e2bc9947692b'
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 120
     env:
